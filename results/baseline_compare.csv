@@ -1,0 +1,6 @@
+Thuật toán,k,Purity,ARI,NMI,V-measure,Silhouette
+ROCK (θ=0.70),30,0.992,0.268,0.448,0.448,0.389
+k-modes,30,0.966,0.082,0.304,0.304,0.155
+Agglomerative (Jaccard),30,1.0,0.118,0.375,0.375,0.247
+Spectral (Jaccard),30,0.924,0.062,0.266,0.266,0.163
+k-means (one-hot),30,0.976,0.072,0.325,0.325,0.221

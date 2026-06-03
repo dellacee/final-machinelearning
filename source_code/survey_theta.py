@@ -1,16 +1,16 @@
 """
 Khảo sát ngưỡng θ và đánh giá hiệu quả phân cụm ROCK trên tập Mushroom.
 
-Logic hai bước:
-  (1) DỰ ĐOÁN θ TỪ ĐỘ PHÂN TÁN DỮ LIỆU — phân tích phân bố độ tương đồng Jaccard,
-      so sánh các cặp TRONG cùng lớp với các cặp KHÁC lớp. θ tốt nằm ở vùng tách phần
-      lớn cặp khác loài (Jaccard thấp) khỏi các cặp cùng loài (Jaccard cao).
-  (2) KIỂM CHỨNG BẰNG QUÉT θ — với mỗi θ chạy ROCK rồi đo:
-        • Nội tại (không cần nhãn): Silhouette trên khoảng cách Jaccard, độ tương đồng
-          trung bình trong cụm.
-        • Ngoại tại (có nhãn): ARI, NMI, Purity.
-        • An toàn: Recall lớp độc (out-of-sample).
-      → vẽ đường cong, lưu CSV, đề xuất θ tối ưu.
+Logic hai bước (đã chỉnh, phiên bản notebook ở notebooks/survey_theta.ipynb):
+  (1) KHÁM PHÁ PHÂN BỐ JACCARD → XÁC ĐỊNH MIỀN KHẢO SÁT. KHÔNG tiên đoán giá trị θ
+      tối ưu (không có công thức tiên đoán như vậy trong bài báo gốc Guha 1999/2000).
+      Mục đích duy nhất: loại các θ rõ ràng vô nghĩa (đồ thị quá đầy / quá rỗng) để
+      tránh quét mù dải [0, 1]. Kết quả: miền khảo sát [0.30, 0.85].
+  (2) QUÉT θ TRONG MIỀN ĐÓ + ĐO ĐA CHỈ SỐ.
+        • Nội tại (không nhãn): Silhouette, Dunn, Davies-Bouldin, within-cluster sim.
+        • Ngoại tại (nhãn binary, chỉ để đánh giá): Purity, V-measure, ARI, NMI, FMI.
+        • An toàn ứng dụng: Recall lớp độc (out-of-sample 2000 điểm).
+        • Chọn θ theo nguyên tắc: Recall ≥ 0.98 → Silhouette max → θ nhỏ hơn nếu hoà.
 
 Đầu ra: figures/jaccard_dispersion.png, figures/theta_survey.png, results/theta_survey.csv
 Chạy:  python source_code/survey_theta.py
@@ -48,7 +48,7 @@ os.makedirs(RES_DIR, exist_ok=True)
 N_SAMPLE = 800           # cùng cỡ mẫu với train_mushroom.py để kết quả áp dụng trực tiếp
 N_TEST = 2000
 N_CLUSTERS = 30
-THETAS = [0.40, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80]
+THETAS = [0.40, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80]  # bỏ 0.30/0.85 (loại bằng lập luận bước 1)
 RANDOM_STATE = 42
 
 plt.rcParams.update({
@@ -97,31 +97,38 @@ def main():
     Xs, ys, Xte, yte = X[tr], y[tr], X[te], y[te]
     print(f"Mẫu khảo sát: {len(Xs)} | tập kiểm tra: {len(Xte)}\n")
 
-    # ---- (1) Độ phân tán: phân bố Jaccard trong-lớp vs khác-lớp ------------
+    # ---- (1) Khám phá phân bố Jaccard → MIỀN KHẢO SÁT ----------------------
+    # Không tiên đoán θ tối ưu. Chỉ xác định biên dưới / biên trên hợp lý:
+    #   - dưới 0.30: hầu hết các cặp là láng giềng → đồ thị quá đầy → vô nghĩa.
+    #   - trên 0.85: rất ít cặp đạt → đồ thị quá rỗng → vô nghĩa.
+    # Phân bố theo nhãn binary chỉ TRƯNG BÀY, không dùng để chọn θ.
     sim = jaccard_similarity(Xs)
     iu, ju = np.triu_indices(len(Xs), k=1)
     s = sim[iu, ju]
     same = ys[iu] == ys[ju]
     within, between = s[same], s[~same]
-    p_between = np.percentile(between, [90, 95, 99])
-    print("[1] Độ phân tán (Jaccard) trên các cặp:")
-    print(f"    Trong cùng lớp  : trung bình {within.mean():.3f}")
-    print(f"    Khác lớp        : trung bình {between.mean():.3f}")
-    print(f"    Phân vị 90/95/99 của cặp khác lớp: "
-          f"{p_between[0]:.3f} / {p_between[1]:.3f} / {p_between[2]:.3f}")
-    lo, hi = round(float(p_between[1]), 2), round(float(within.mean()) + 0.1, 2)
-    print(f"    → Khoảng θ ứng viên (tách đa số cặp khác loài): ≈ [{lo}, {hi}]\n")
+    q05, q50, q95, q99 = np.percentile(s, [5, 50, 95, 99])
+    LO_BOUND, HI_BOUND = 0.30, 0.85
+    print("[1] Phân bố Jaccard trên TOÀN BỘ cặp (không dùng nhãn):")
+    print(f"    Quantile 5/50/95/99 : {q05:.3f} / {q50:.3f} / {q95:.3f} / {q99:.3f}")
+    print(f"    → Miền khảo sát hợp lý: [{LO_BOUND:.2f}, {HI_BOUND:.2f}]")
+    print("    Tham khảo (KHÔNG dùng để chọn θ):")
+    print(f"      Trung bình cặp cùng lớp binary: {within.mean():.3f}")
+    print(f"      Trung bình cặp khác lớp binary: {between.mean():.3f}\n")
 
-    fig, ax = plt.subplots(figsize=(6.6, 4))
+    fig, ax = plt.subplots(figsize=(7.2, 4.2))
     bins = np.linspace(0, 1, 41)
-    ax.hist(between, bins=bins, density=True, color=RED, alpha=0.55, label="Cặp khác lớp")
-    ax.hist(within, bins=bins, density=True, color=GREEN, alpha=0.55, label="Cặp cùng lớp")
-    for t, c, lb in [(0.70, BLUE, "θ chọn = 0.70")]:
-        ax.axvline(t, color=c, lw=2, ls="--", label=lb)
-    ax.axvspan(lo, hi, color=ORANGE, alpha=0.12, label=f"Khoảng θ ứng viên [{lo}, {hi}]")
+    ax.hist(s, bins=bins, density=True, color=BLUE, alpha=0.30, label="Toàn bộ cặp")
+    ax.hist(between, bins=bins, density=True, color=RED, alpha=0.45, label="Cặp khác lớp (tham khảo)")
+    ax.hist(within, bins=bins, density=True, color=GREEN, alpha=0.45, label="Cặp cùng lớp (tham khảo)")
+    ax.axvspan(LO_BOUND, HI_BOUND, color=ORANGE, alpha=0.15,
+               label=f"Miền khảo sát [{LO_BOUND:.2f}, {HI_BOUND:.2f}]")
+    ax.axvline(LO_BOUND, color=ORANGE, lw=1.3, ls=":")
+    ax.axvline(HI_BOUND, color=ORANGE, lw=1.3, ls=":")
     ax.set_xlabel("Độ tương đồng Jaccard giữa hai cây nấm")
-    ax.set_ylabel("Mật độ"); ax.set_title("Độ phân tán dữ liệu → dự đoán khoảng θ")
-    ax.legend(frameon=False, fontsize=9)
+    ax.set_ylabel("Mật độ")
+    ax.set_title("Bước 1 — Phân bố Jaccard và miền θ đáng khảo sát")
+    ax.legend(frameon=False, fontsize=9, loc="upper right")
     plt.tight_layout(); plt.savefig(f"{FIG_DIR}/jaccard_dispersion.png", dpi=160, bbox_inches="tight")
     plt.close()
 

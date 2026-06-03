@@ -82,8 +82,9 @@ python source_code/trace_example.py
 
 ## Khảo sát θ & đánh giá chất lượng phân cụm
 
-`survey_theta.py` chọn θ theo 2 bước: (1) **dự đoán khoảng θ** từ độ phân tán Jaccard (so cặp cùng lớp
-vs khác lớp); (2) **quét θ** và đo nhiều chỉ số, chọn θ an toàn + Silhouette cao nhất → **θ = 0.70**.
+`survey_theta.py` (hoặc bản notebook `notebooks/survey_theta.ipynb`) chọn θ theo 2 bước:
+(1) **xác định miền khảo sát [0.30, 0.85]** từ phân bố Jaccard (loại vùng đồ thị quá đầy / quá rỗng — *không* tiên đoán θ tối ưu);
+(2) **quét θ** trong miền đó và đo nhiều chỉ số, chọn θ an toàn (Recall lớp độc ≥ 0.98) + Silhouette cao nhất → **θ = 0.70**.
 
 Mô hình cuối được đánh giá bằng **bộ chỉ số đầy đủ** (lưu trong `models/rock_mushroom.json`):
 
